@@ -1,0 +1,2 @@
+# Uses Python 3.10+ standard library only so local Vault 1.18 sandbox tests
+# run cleanly without external package downloads.

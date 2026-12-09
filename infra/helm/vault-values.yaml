@@ -1,0 +1,56 @@
+# HashiCorp Vault Helm Values (Baseline: Vault 1.14.10 / Chart 0.25.0)
+# Target: Vault 1.18.3 / Chart 0.28.1 with OnDelete updateStrategy & TLS 1.3
+
+global:
+  enabled: true
+  tlsDisable: false
+
+chartVersion: "0.25.0"
+
+injector:
+  enabled: true
+  image:
+    repository: "hashicorp/vault-k8s"
+    tag: "1.2.1"
+  agentImage:
+    repository: "hashicorp/vault"
+    tag: "1.14.10"
+
+server:
+  image:
+    repository: "hashicorp/vault"
+    tag: "1.14.10"
+
+  updateStrategyType: "RollingUpdate"
+
+  auditStorage:
+    enabled: true
+    size: 10Gi
+
+  dataStorage:
+    enabled: true
+    size: 20Gi
+
+  ha:
+    enabled: true
+    replicas: 3
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          tls_disable     = 0
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file   = "/vault/userconfig/vault-tls/tls.crt"
+          tls_key_file    = "/vault/userconfig/vault-tls/tls.key"
+          tls_min_version = "tls12"
+        }
+
+        storage "raft" {
+          path = "/vault/data"
+        }
+
+        service_registration "kubernetes" {}

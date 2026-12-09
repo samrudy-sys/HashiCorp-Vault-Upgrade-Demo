@@ -1,0 +1,30 @@
+# Baseline GitHub Actions Workflow (Vault 1.14)
+# Issues (VLT-12):
+# - Attempts a single-hop 1.14 -> 1.18 jump (unsupported for Raft clusters)
+# - Missing pre-hop Raft snapshot verification
+# - Missing GitHub Environment human approval gate before production rollout
+
+name: Vault Cluster Upgrade
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_version:
+        description: "Target Vault version"
+        required: true
+        default: "1.18.3"
+
+jobs:
+  upgrade-vault:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Direct Helm Upgrade (UNSAFE SINGLE HOP)
+        run: |
+          echo "Deploying Vault ${{ inputs.target_version }} directly without stepped minor hops"
+          helm upgrade vault hashicorp/vault \
+            --namespace vault \
+            --version 0.25.0 \
+            -f infra/helm/vault-values.yaml \
+            --set server.image.tag=${{ inputs.target_version }}
