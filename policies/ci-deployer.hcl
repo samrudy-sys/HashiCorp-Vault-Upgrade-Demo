@@ -1,12 +1,7 @@
-# Baseline Vault 1.14 policy for CI policy deployer
-# Issues: deprecated sys/policy/* path and dangerous sys/raw/* capability
+# Vault 1.18 policy for CI policy deployer
 
-path "sys/policy/*" {
+path "sys/policies/acl/*" {
   capabilities = ["create", "read", "update", "delete", "list"]
-}
-
-path "sys/raw/*" {
-  capabilities = ["read", "list"]
 }
 
 path "sys/mounts" {
