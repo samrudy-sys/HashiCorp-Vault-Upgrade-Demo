@@ -1,12 +1,11 @@
-# Baseline Vault 1.14 policy for payments-service
-# Issues: legacy KV v1 path (secret/payments/*) and overly broad sys/* sudo
+# Vault 1.18 least-privilege policy for payments-service (KV v2)
 
-path "secret/payments/*" {
+path "secret/data/payments/*" {
   capabilities = ["read", "list"]
 }
 
-path "sys/*" {
-  capabilities = ["read", "sudo"]
+path "secret/metadata/payments/*" {
+  capabilities = ["read", "list"]
 }
 
 path "auth/token/renew-self" {

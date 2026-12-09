@@ -1,9 +1,6 @@
-# Vault Server Configuration (Baseline: Vault 1.14.10)
+# Vault Server Configuration (Vault 1.18.3)
 ui = true
 disable_mlock = true
-
-# WARNING: Legacy setting left enabled from 1.14 migration — must be removed for 1.18 security baseline
-raw_storage_endpoint = true
 
 api_addr     = "https://vault.internal.example.com:8200"
 cluster_addr = "https://vault-0.vault-internal:8201"
@@ -16,7 +13,7 @@ listener "tcp" {
   cluster_address = "0.0.0.0:8201"
   tls_cert_file   = "/vault/tls/tls.crt"
   tls_key_file    = "/vault/tls/tls.key"
-  tls_min_version = "tls12"
+  tls_min_version = "tls13"
 }
 
 storage "raft" {

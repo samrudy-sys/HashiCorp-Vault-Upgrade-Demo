@@ -1,9 +1,8 @@
-"""Payments service Vault client (Baseline: Vault 1.14 / KV v1).
+"""Payments service Vault client (Vault 1.18 / KV v2).
 
-Intentional 1.14 baseline issues to be remediated for Vault 1.18:
-- VLT-09: Reads/writes KV v1 path `/v1/secret/payments/<key>` instead of KV v2 `/v1/secret/data/payments/<key>`.
-- VLT-10: Reads policies via deprecated `/v1/sys/policy/<name>` instead of `/v1/sys/policies/acl/<name>`.
-- VLT-11: Defaults to `verify_tls=False` (unverified SSL context) and lacks Enterprise `X-Vault-Namespace` header support.
+Supports KV v2 secret paths (`/v1/secret/data/payments/<key>`), ACL policy reads
+via `/v1/sys/policies/acl/<name>`, strict TLS verification by default, and
+optional Enterprise `X-Vault-Namespace` headers.
 """
 
 from __future__ import annotations
@@ -20,13 +19,15 @@ class PaymentsVaultClient:
         self,
         addr: str,
         token: str,
-        verify_tls: bool = False,
+        verify_tls: bool = True,
         ca_bundle: Optional[str] = None,
+        namespace: Optional[str] = None,
     ) -> None:
         self.addr = addr.rstrip("/")
         self.token = token
         self.verify_tls = verify_tls
         self.ca_bundle = ca_bundle
+        self.namespace = namespace
 
     def _ssl_context(self) -> Optional[ssl.SSLContext]:
         if not self.addr.startswith("https://"):
@@ -46,6 +47,8 @@ class PaymentsVaultClient:
             "X-Vault-Token": self.token,
             "Content-Type": "application/json",
         }
+        if self.namespace:
+            headers["X-Vault-Namespace"] = self.namespace
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         with urllib.request.urlopen(req, context=self._ssl_context(), timeout=10) as resp:
@@ -53,18 +56,19 @@ class PaymentsVaultClient:
             return json.loads(body) if body else {}
 
     def write_payment_secret(self, name: str, secret_data: Dict[str, Any]) -> Dict[str, Any]:
-        # Legacy KV v1 write path & flat payload
-        return self._request("POST", f"/v1/secret/payments/{name}", payload=secret_data)
+        return self._request(
+            "POST",
+            f"/v1/secret/data/payments/{name}",
+            payload={"data": secret_data},
+        )
 
     def read_payment_secret(self, name: str) -> Dict[str, Any]:
-        # Legacy KV v1 read path & direct data map
-        resp = self._request("GET", f"/v1/secret/payments/{name}")
-        return resp.get("data", {})
+        resp = self._request("GET", f"/v1/secret/data/payments/{name}")
+        return resp.get("data", {}).get("data", {})
 
     def read_acl_policy(self, policy_name: str) -> str:
-        # Deprecated /v1/sys/policy/<name> endpoint
-        resp = self._request("GET", f"/v1/sys/policy/{policy_name}")
-        return resp.get("rules", "")
+        resp = self._request("GET", f"/v1/sys/policies/acl/{policy_name}")
+        return resp.get("data", {}).get("policy", "")
 
     def login_approle(self, role_id: str, secret_id: str) -> str:
         resp = self._request(

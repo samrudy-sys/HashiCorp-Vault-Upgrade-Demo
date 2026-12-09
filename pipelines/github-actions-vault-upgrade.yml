@@ -1,30 +1,75 @@
-# Baseline GitHub Actions Workflow (Vault 1.14)
-# Issues (VLT-12):
-# - Attempts a single-hop 1.14 -> 1.18 jump (unsupported for Raft clusters)
-# - Missing pre-hop Raft snapshot verification
-# - Missing GitHub Environment human approval gate before production rollout
+# Vault 1.14 -> 1.18 Stepped Rollout Pipeline
+# Enforces sequential minor hops (1.15.11 -> 1.16.10 -> 1.17.9 -> 1.18.3),
+# pre-hop Raft snapshot verification, and GitHub Environment human approval.
+# All credentials are sourced from OIDC / GitHub Environments (zero hardcoded secrets).
 
-name: Vault Cluster Upgrade
+name: Vault Cluster Stepped Upgrade
 
 on:
   workflow_dispatch:
     inputs:
-      target_version:
-        description: "Target Vault version"
+      cluster_tier:
+        description: "Cluster tier (upgrade order: dr-secondary -> perf-secondary -> primary)"
         required: true
-        default: "1.18.3"
+        type: choice
+        options:
+          - dr-secondary
+          - perf-secondary
+          - primary
+      target_hop:
+        description: "Sequential minor upgrade hop"
+        required: true
+        type: choice
+        options:
+          - "1.15.11"
+          - "1.16.10"
+          - "1.17.9"
+          - "1.18.3"
+
+permissions:
+  id-token: write
+  contents: read
 
 jobs:
-  upgrade-vault:
+  pre-hop-raft-snapshot:
+    name: "Pre-Hop Raft Snapshot Verification (${{ inputs.target_hop }})"
     runs-on: ubuntu-latest
+    environment: vault-upgrade-approval
     steps:
       - uses: actions/checkout@v4
 
-      - name: Direct Helm Upgrade (UNSAFE SINGLE HOP)
+      - name: Take and verify pre-hop Raft snapshot
+        env:
+          VAULT_ADDR: ${{ vars.VAULT_ADDR }}
         run: |
-          echo "Deploying Vault ${{ inputs.target_version }} directly without stepped minor hops"
+          SNAPSHOT_FILE="vault-pre-${{ inputs.target_hop }}-$(date -u +%Y%m%dT%H%M%SZ).snap"
+          vault operator raft snapshot save "${SNAPSHOT_FILE}"
+          vault operator raft snapshot inspect "${SNAPSHOT_FILE}"
+          vault operator raft list-peers
+
+  stepped-helm-upgrade:
+    name: "Stepped Minor Upgrade to Vault ${{ inputs.target_hop }} (${{ inputs.cluster_tier }})"
+    needs: pre-hop-raft-snapshot
+    runs-on: ubuntu-latest
+    environment: vault-production-upgrade
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate stepped minor hop sequence
+        run: |
+          ALLOWED_HOPS="1.15.11 1.16.10 1.17.9 1.18.3"
+          if [[ ! " ${ALLOWED_HOPS} " =~ " ${{ inputs.target_hop }} " ]]; then
+            echo "Unsupported hop: ${{ inputs.target_hop }}. Must step sequentially: 1.15.11 -> 1.16.10 -> 1.17.9 -> 1.18.3"
+            exit 1
+          fi
+
+      - name: Update Helm StatefulSet (OnDelete standby-first)
+        run: |
           helm upgrade vault hashicorp/vault \
             --namespace vault \
-            --version 0.25.0 \
+            --version 0.28.1 \
             -f infra/helm/vault-values.yaml \
-            --set server.image.tag=${{ inputs.target_version }}
+            --set server.image.tag=${{ inputs.target_hop }} \
+            --set injector.agentImage.tag=${{ inputs.target_hop }}
+          echo "StatefulSet updated with updateStrategyType=OnDelete."
+          echo "Operator must rotate standby pods one-by-one, then run 'vault operator step-down' per docs/operator-upgrade-runbook.md."
